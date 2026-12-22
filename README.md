@@ -24,7 +24,7 @@ npm test
 npm run dev
 ```
 
-Open [the local dashboard](http://localhost:8787). Create a workspace, add a test inbox, and send a sample event. Take the inbox down before sending to see the retry schedule, then bring it up to let the next attempt succeed. The built-in inbox validates signed deliveries locally, so this walkthrough works without deploying a receiver.
+Open [the local dashboard](http://localhost:8787). Create a workspace, then paste your webhook URL into **Send to** or add and select a test inbox. Relay saves new URLs for reuse. The dashboard refreshes every two seconds and shows workspace-wide counts and the next scheduled retry. Take the inbox down before sending to see the retry schedule, then bring it up to let the next attempt succeed.
 
 ## Put it live
 ```sh
@@ -44,7 +44,7 @@ Send `Authorization: Bearer <key>` on everything except creating a workspace.
 | `PATCH /api/endpoints/:id` | Test inbox only: `{"mode": "accept"}` or `"fail"` |
 | `POST /api/events` | `{"endpointId", "type", "data"}` |
 | `POST /api/events/:id/resend` | Send again |
-| `GET /api/state` | Endpoints, latest 50 events and their attempts |
+| `GET /api/state` | Workspace-wide delivery counts, next retry, endpoints, and the latest 50 events with their attempts |
 
 Receivers can check signatures with the code in `examples/Verify.java`.
 

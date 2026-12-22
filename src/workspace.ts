@@ -46,8 +46,6 @@ export class Workspace extends DurableObject<Env> {
 
   async createEndpoint(input: { url?: string; inboxBase?: string }): Promise<Result<EndpointRow>> {
     if (!this.exists()) return fail(401, "Unknown or expired API key.");
-    const count = this.sql.exec<{ n: number }>("SELECT COUNT(*) n FROM endpoints").one().n;
-    if (count >= MAX_ENDPOINTS) return fail(409, `A workspace can have ${MAX_ENDPOINTS} endpoints.`);
     const id = "ep_" + randomHex(8);
     let url = input.url ?? "";
     const inbox = input.inboxBase ? 1 : 0;
@@ -55,7 +53,14 @@ export class Workspace extends DurableObject<Env> {
     else {
       const problem = urlProblem(url);
       if (problem) return fail(400, problem);
+      const canonical = new URL(url).href;
+      const prior = this.sql.exec<EndpointRow>("SELECT * FROM endpoints WHERE inbox=0 AND url IN (?,?) ORDER BY created LIMIT 1", url, canonical)
+        .toArray()[0];
+      if (prior) return ok(prior);
+      url = canonical;
     }
+    const count = this.sql.exec<{ n: number }>("SELECT COUNT(*) n FROM endpoints").one().n;
+    if (count >= MAX_ENDPOINTS) return fail(409, `A workspace can have ${MAX_ENDPOINTS} endpoints.`);
     const row: EndpointRow = { id, url, secret: newSecret(), inbox, mode: "accept", created: Date.now() };
     this.sql.exec("INSERT INTO endpoints VALUES (?,?,?,?,?,?)", row.id, row.url, row.secret, row.inbox, row.mode, row.created);
     return ok(row);
@@ -107,9 +112,21 @@ export class Workspace extends DurableObject<Env> {
   async state(): Promise<Result<unknown>> {
     if (!this.exists()) return fail(401, "Unknown or expired API key.");
     const events = this.sql.exec<EventRow>("SELECT id, endpoint_id, type, body, status, tries, next_at, created FROM events ORDER BY created DESC LIMIT 50").toArray();
+    const overview = this.sql.exec<{
+      total: number; queued: number; retrying: number; delivered: number; failed: number; nextRetryAt: number | null;
+    }>(`
+      SELECT COUNT(*) total,
+        COUNT(CASE WHEN status='pending' AND tries=0 THEN 1 END) queued,
+        COUNT(CASE WHEN status='pending' AND tries>0 THEN 1 END) retrying,
+        COUNT(CASE WHEN status='delivered' THEN 1 END) delivered,
+        COUNT(CASE WHEN status='failed' THEN 1 END) failed,
+        MIN(CASE WHEN status='pending' AND tries>0 THEN next_at END) nextRetryAt
+      FROM events
+    `).one();
     return ok({
       expires: this.sql.exec<{ expires: number }>("SELECT expires FROM meta").one().expires,
       maxAttempts: MAX_ATTEMPTS,
+      overview,
       endpoints: this.sql.exec("SELECT * FROM endpoints ORDER BY created").toArray(),
       events: events.map((e) => ({
         ...e,

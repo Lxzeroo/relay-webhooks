@@ -54,6 +54,9 @@ describe("delivery", () => {
     expect((await call("events", "POST", t.key, { endpointId: inbox.id, type: "demo", data: true })).status).toBe(202);
     await t.reached(1);
     expect(await t.event()).toMatchObject({ status: "pending", received: [{ valid: 1, answered: 500 }] });
+    expect((await call("state", "GET", t.key)).body.overview).toEqual({
+      total: 1, queued: 0, retrying: 1, delivered: 0, failed: 0, nextRetryAt: expect.any(Number),
+    });
 
     await call(`endpoints/${inbox.id}`, "PATCH", t.key, { mode: "accept" });
     await t.retryNow();
@@ -63,6 +66,9 @@ describe("delivery", () => {
       received: [{ valid: 1, answered: 500 }, { valid: 1, answered: 200 }],
     });
     expect(externalFetch).not.toHaveBeenCalled();
+    expect((await call("state", "GET", t.key)).body.overview).toEqual({
+      total: 1, queued: 0, retrying: 0, delivered: 1, failed: 0, nextRetryAt: null,
+    });
   });
 
   it("retries after a failure, then delivers", async () => {
@@ -95,6 +101,14 @@ describe("delivery", () => {
 });
 
 describe("access", () => {
+  it("reuses a saved external destination when its URL is entered again", async () => {
+    const t = await setup();
+    const a = await call("endpoints", "POST", t.key, { url: "https://example.com" });
+    const b = await call("endpoints", "POST", t.key, { url: "https://example.com/" });
+    expect(b.body.id).toBe(a.body.id);
+    expect((await call("state", "GET", t.key)).body.endpoints).toHaveLength(2);
+  });
+
   it("enforces request limits by UTF-8 byte count and requires a JSON object", async () => {
     const t = await setup();
     expect((await t.send(undefined, "🌱".repeat(5100))).status).toBe(413);
