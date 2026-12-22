@@ -92,8 +92,15 @@ function renderEvents(s) {
     li.append(track);
     e.attempts.forEach((a) => li.append(el("small", `${time(a.at)}: ${a.error || "answered " + a.code} (${a.ms} ms)`)));
     if (e.received.length) li.append(el("small", "Test inbox confirmed the signature is valid."));
-    if (e.status === "pending" && e.tries) li.append(el("small", "Next attempt at " + time(e.next_at)));
-    if (e.status !== "pending") {
+    if (e.canRetry) {
+      li.append(el("small", "Next attempt at " + time(e.next_at)));
+      const button = el("button", "Retry now", "quiet");
+      button.onclick = act(async () => {
+        await api(`events/${e.id}/retry`, "POST", { scheduledAt: e.next_at });
+        say("Retry queued.");
+      });
+      li.append(button);
+    } else if (e.status !== "pending") {
       const b = el("button", "Resend", "quiet");
       b.onclick = act(() => api(`events/${e.id}/resend`, "POST"));
       li.append(b);

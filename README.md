@@ -26,6 +26,8 @@ npm run dev
 
 Open [the local dashboard](http://localhost:8787). Create a workspace, then paste your webhook URL into **Send to** or add and select a test inbox. Relay saves new URLs for reuse. The dashboard refreshes every two seconds and shows workspace-wide counts and the next scheduled retry. Take the inbox down before sending to see the retry schedule, then bring it up to let the next attempt succeed.
 
+Use **Retry now** on a waiting event to bring its next attempt forward. The webhook ID, attempt history, and retry limit carry over to the next attempt.
+
 ## Put it live
 ```sh
 npx wrangler login
@@ -43,6 +45,7 @@ Send `Authorization: Bearer <key>` on everything except creating a workspace.
 | `POST /api/endpoints` | `{"url": "https://..."}` or `{"inbox": true}` |
 | `PATCH /api/endpoints/:id` | Test inbox only: `{"mode": "accept"}` or `"fail"` |
 | `POST /api/events` | `{"endpointId", "type", "data"}` |
+| `POST /api/events/:id/retry` | Bring a waiting retry forward with `{"scheduledAt": next_at}` from the event status |
 | `POST /api/events/:id/resend` | Send again |
 | `GET /api/state` | Workspace-wide delivery counts, next retry, endpoints, and the latest 50 events with their attempts |
 

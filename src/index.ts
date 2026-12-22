@@ -81,6 +81,12 @@ export default {
       return reply(await ws.setInboxMode(path[2], String(body.mode)));
     if (method === "POST" && path[1] === "events" && path.length === 2)
       return reply(await ws.publish(body, request.headers.get("idempotency-key")), 202);
+    if (method === "POST" && path[1] === "events" && path[3] === "retry" && path.length === 4) {
+      const scheduledAt = body.scheduledAt;
+      if (typeof scheduledAt !== "number" || !Number.isSafeInteger(scheduledAt) || scheduledAt <= 0)
+        return json({ error: "Send the scheduledAt timestamp from the latest delivery status." }, 400);
+      return reply(await ws.retryNow(path[2], scheduledAt), 202);
+    }
     if (method === "POST" && path[1] === "events" && path[3] === "resend" && path.length === 4)
       return reply(await ws.resend(path[2]), 202);
     return json({ error: "Not found." }, 404);

@@ -1,7 +1,7 @@
-import { env, exports } from "cloudflare:workers";
-import { reset, runInDurableObject } from "cloudflare:test";
+import { exports } from "cloudflare:workers";
+import { reset } from "cloudflare:test";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { newSecret, sha256, sign, urlProblem, verify } from "../src/lib";
+import { newSecret, sign, urlProblem, verify } from "../src/lib";
 
 const call = async (path: string, method = "GET", key?: string, body?: unknown, extra: Record<string, string> = {}) => {
   const res = await (exports as any).default.fetch("https://relay.test/api/" + path, {
@@ -13,16 +13,14 @@ let ip = 0;
 async function setup() {
   const key = (await call("workspaces", "POST", undefined, undefined, { "cf-connecting-ip": `test-${ip++}` })).body.apiKey as string;
   const ep = (await call("endpoints", "POST", key, { url: "https://receiver.example.com/h" })).body;
-  const ws = (env as any).WORKSPACE.get((env as any).WORKSPACE.idFromName(await sha256(key)));
   const send = (idem?: string, data: unknown = { n: 1 }) => call("events", "POST", key, { endpointId: ep.id, type: "order.paid", data }, idem ? { "idempotency-key": idem } : {});
   const event = async () => (await call("state", "GET", key)).body.events[0];
   const reached = (tries: number) => vi.waitFor(async () => expect((await event()).tries).toBe(tries), { timeout: 3000, interval: 20 });
-  // bring the next retry forward instead of waiting for it
-  const retryNow = () => runInDurableObject(ws, async (_: unknown, s: DurableObjectState) => {
-    s.storage.sql.exec("UPDATE events SET next_at=0 WHERE status='pending'");
-    await s.storage.setAlarm(Date.now());
-  });
-  return { key, ep, ws, send, event, reached, retryNow };
+  const retryNow = async (e?: { id: string; next_at: number }) => {
+    const pending = e ?? await event();
+    return call(`events/${pending.id}/retry`, "POST", key, { scheduledAt: pending.next_at });
+  };
+  return { key, ep, send, event, reached, retryNow };
 }
 const receiver = (...codes: number[]) => vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response(null, { status: codes.shift() ?? 200 }));
 afterEach(async () => { await reset(); vi.restoreAllMocks(); });
@@ -59,7 +57,7 @@ describe("delivery", () => {
     });
 
     await call(`endpoints/${inbox.id}`, "PATCH", t.key, { mode: "accept" });
-    await t.retryNow();
+    expect((await t.retryNow()).status).toBe(202);
     await t.reached(2);
     expect(await t.event()).toMatchObject({
       status: "delivered",
@@ -75,16 +73,33 @@ describe("delivery", () => {
     const spy = receiver(500, 200), t = await setup();
     await t.send(); await t.reached(1);
     expect(await t.event()).toMatchObject({ status: "pending", tries: 1 });
-    await t.retryNow(); await t.reached(2);
+    expect((await t.retryNow()).status).toBe(202); await t.reached(2);
     expect(await t.event()).toMatchObject({ status: "delivered", tries: 2 });
     const [a, b] = spy.mock.calls.map((c) => new Headers((c[1] as RequestInit).headers).get("webhook-id"));
     expect(a).toBe(b);
+  });
+  it("queues only one attempt when Retry now is requested twice for the same schedule", async () => {
+    const spy = receiver(500, 500, 200), t = await setup();
+    await t.send();
+    await t.reached(1);
+    const waiting = await t.event();
+    expect(waiting.canRetry).toBe(true);
+    const actions = await Promise.all([t.retryNow(waiting), t.retryNow(waiting)]);
+    expect(actions.map(action => action.status).sort()).toEqual([202, 409]);
+    await t.reached(2);
+    expect((await t.retryNow(waiting)).status).toBe(409);
+    expect(await t.event()).toMatchObject({ id: waiting.id, tries: 2, canRetry: true });
+
+    expect((await t.retryNow()).status).toBe(202);
+    await t.reached(3);
+    expect(await t.event()).toMatchObject({ id: waiting.id, status: "delivered", canRetry: false });
+    expect(spy).toHaveBeenCalledTimes(3);
   });
   it("gives up after 6 attempts and can be resent", async () => {
     receiver(500, 500, 500, 500, 500, 500, 200);
     const t = await setup(); await t.send();
     await t.reached(1);
-    for (let i = 2; i <= 6; i++) { await t.retryNow(); await t.reached(i); }
+    for (let i = 2; i <= 6; i++) { expect((await t.retryNow()).status).toBe(202); await t.reached(i); }
     const e = await t.event();
     expect(e).toMatchObject({ status: "failed", tries: 6 });
     expect((await call(`events/${e.id}/resend`, "POST", t.key)).status).toBe(202);

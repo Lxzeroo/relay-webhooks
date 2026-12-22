@@ -109,8 +109,22 @@ export class Workspace extends DurableObject<Env> {
     return ok({ id });
   }
 
+  async retryNow(id: string, scheduledAt: number): Promise<Result<{ id: string }>> {
+    if (!this.exists()) return fail(401, "Unknown or expired API key.");
+    const now = Date.now();
+    const result = this.sql.exec(`
+      UPDATE events SET next_at=?
+      WHERE id=? AND status='pending' AND tries>0 AND next_at=? AND next_at>?
+      RETURNING id
+    `, now, id, scheduledAt, now).toArray();
+    if (!result.length) return fail(409, "That retry is no longer waiting. Check the latest delivery status.");
+    await this.schedule();
+    return ok({ id });
+  }
+
   async state(): Promise<Result<unknown>> {
     if (!this.exists()) return fail(401, "Unknown or expired API key.");
+    const now = Date.now();
     const events = this.sql.exec<EventRow>("SELECT id, endpoint_id, type, body, status, tries, next_at, created FROM events ORDER BY created DESC LIMIT 50").toArray();
     const overview = this.sql.exec<{
       total: number; queued: number; retrying: number; delivered: number; failed: number; nextRetryAt: number | null;
@@ -130,6 +144,7 @@ export class Workspace extends DurableObject<Env> {
       endpoints: this.sql.exec("SELECT * FROM endpoints ORDER BY created").toArray(),
       events: events.map((e) => ({
         ...e,
+        canRetry: e.status === "pending" && e.tries > 0 && e.next_at !== null && e.next_at > now,
         attempts: this.sql.exec("SELECT at, code, error, ms FROM attempts WHERE event_id=? ORDER BY at", e.id).toArray(),
         received: this.sql.exec("SELECT at, valid, answered FROM received WHERE event_id=? ORDER BY at", e.id).toArray(),
       })),
