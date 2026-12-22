@@ -1,0 +1,23 @@
+{
+  "name": "relay-webhooks",
+  "version": "1.0.0",
+  "private": true,
+  "description": "A Cloudflare Workers webhook relay with durable retries, a live dashboard, and a test inbox.",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "test": "vitest run",
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "check": "tsc --noEmit"
+  },
+  "keywords": ["webhooks", "cloudflare-workers", "durable-objects"],
+  "license": "ISC",
+  "devDependencies": {
+    "@cloudflare/vitest-plugin": "^1.13.2",
+    "@cloudflare/workers-types": "^5.20261217.1",
+    "typescript": "^7.1.2",
+    "vitest": "^5.1.2",
+    "wrangler": "^4.176.2"
+  },
+  "type": "module"
+}

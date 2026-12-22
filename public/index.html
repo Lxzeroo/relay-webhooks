@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Relay: reliable webhook delivery</title>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700&family=IBM+Plex+Sans:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header>
+  <h1>Relay</h1>
+  <p>Send a webhook. If the receiver is down, Relay keeps trying and shows you every attempt.</p>
+</header>
+<main>
+  <section id="start">
+    <p>A workspace gives you an API key and lasts 7 days. No sign-up.</p>
+    <button id="create">Create workspace</button>
+  </section>
+  <div id="app" hidden>
+    <section>
+      <h2>Destination</h2>
+      <div class="row">
+        <button id="addInbox">Add test inbox</button>
+        <form id="addUrl"><input name="url" type="url" placeholder="https://your-server.com/hooks" aria-label="Your endpoint URL" required><button class="quiet">Add URL</button></form>
+      </div>
+      <ul id="endpoints"></ul>
+    </section>
+    <section>
+      <h2>Send an event</h2>
+      <form id="send">
+        <label>Send to <select name="endpointId" required></select></label>
+        <label>Event type <input name="type" value="order.paid" required pattern="[\w.\-]{1,64}"></label>
+        <label>Data (JSON) <textarea name="data" rows="3">{"orderId": "test-1"}</textarea></label>
+        <button>Send event</button>
+      </form>
+    </section>
+    <section>
+      <h2>Deliveries</h2>
+      <ol id="events"></ol>
+    </section>
+    <details>
+      <summary>Use the API from your code</summary>
+      <p>Your API key. Anyone who has it can use this workspace.</p>
+      <pre id="key"></pre>
+      <pre id="curl"></pre>
+      <button id="forget" class="quiet">Forget this key</button>
+    </details>
+  </div>
+  <p id="msg" role="status"></p>
+</main>
+<script src="/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,15 @@
+{
+  "name": "relay-webhooks",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-08-22",
+  // Use the public Internet for external webhook requests.
+  "compatibility_flags": ["global_fetch_strictly_public"],
+  "assets": { "directory": "./public" },
+  "durable_objects": {
+    "bindings": [
+      { "name": "WORKSPACE", "class_name": "Workspace" },
+      { "name": "GATE", "class_name": "Gate" }
+    ]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Workspace", "Gate"] }]
+}
